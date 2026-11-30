@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 
 import com.coworkhub.domain.*;
 import jakarta.validation.Valid;
@@ -54,4 +55,7 @@ public final class ApiDtos {
     public record CancellationResponse(Long bookingId, BookingStatus status, BigDecimal cancellationFee) {}
     public record AvailabilityResponse(Long id, String name, RoomType type, int capacity, BigDecimal hourlyRate,
                                        Long locationId, List<EquipmentResponse> equipment) {}
+    public record IncidentRequest(@NotNull IncidentType tipo, @NotBlank @Size(max = 500) String descripcion) {}
+    public record IncidentResponse(Long id, Long reservaId, IncidentType tipo, String descripcion, LocalDateTime fecha) {}
+    public record IncidentSummaryResponse(Long salaId, long total, Map<IncidentType, Long> porTipo) {}
 }

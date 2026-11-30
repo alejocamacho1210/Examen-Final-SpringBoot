@@ -135,4 +135,6 @@ Los catálogos están bajo `/api`: `/sedes`, `/salas`, `/equipamientos`, `/servi
 
 `PUT /api/reservas/{id}` permite editar la sala, el horario y los asistentes de una reserva `PENDING`; conserva el miembro y los servicios asociados y vuelve a validar disponibilidad, sede, capacidad y horarios. Un miembro solo puede modificar sus propias reservas.
 
+Los miembros pueden reportar una incidencia en sus reservas `CONFIRMED` o `COMPLETED` con `POST /api/reservas/{id}/incidencia` y el cuerpo `{"tipo":"EQUIPMENT","descripcion":"El proyector no enciende"}`. ADMIN y RECEPTIONIST pueden consultar `GET /api/salas/{id}/incidencias` y el resumen por tipo en `GET /api/salas/{id}/incidencias/resumen`.
+
 Los errores de la API se responden con los campos `error`, `codigo` y `timestamp`.

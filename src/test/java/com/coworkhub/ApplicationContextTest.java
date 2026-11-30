@@ -56,6 +56,10 @@ class ApplicationContextTest {
         assertEquals(3, jdbc.queryForObject("select count(*) from membership_plans", Integer.class));
         assertEquals(4, jdbc.queryForObject("select count(*) from user_accounts", Integer.class));
         assertEquals(8, jdbc.queryForObject("select count(*) from booking_items", Integer.class));
+        assertEquals(2, jdbc.queryForObject("select count(*) from incidents", Integer.class));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+            () -> jdbc.update("INSERT INTO incidents (type, description, created_at, booking_id) " +
+                "VALUES ('OTHER', 'Duplicada', CURRENT_TIMESTAMP, 7)"));
         var admin = accounts.findByUsernameIgnoreCase("admin").orElseThrow();
         assertTrue(passwordEncoder.matches("coworkhub123", admin.getPassword()));
 
@@ -116,6 +120,54 @@ class ApplicationContextTest {
             .andExpect(status().isOk()).andReturn();
         String adminToken = adminLogin.getResponse().getContentAsString()
             .replaceFirst(".*\\\"token\\\":\\\"([^\\\"]+)\\\".*", "$1");
+
+        String incidentRequest = "{\"tipo\":\"EQUIPMENT\",\"descripcion\":\"El proyector no enciende\"}";
+        mockMvc.perform(post("/api/reservas/5/incidencia").contentType("application/json").content(incidentRequest))
+            .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.codigo").value("UNAUTHORIZED"));
+        mockMvc.perform(post("/api/reservas/5/incidencia").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content("{\"descripcion\":\"Falta el tipo\"}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.codigo").value("VALIDATION_ERROR"));
+        mockMvc.perform(post("/api/reservas/5/incidencia").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content("{\"tipo\":\"NOISE\",\"descripcion\":\"   \"}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.codigo").value("VALIDATION_ERROR"));
+        mockMvc.perform(post("/api/reservas/5/incidencia").header("Authorization", "Bearer " + token)
+                .contentType("application/json")
+                .content("{\"tipo\":\"OTHER\",\"descripcion\":\"" + "x".repeat(501) + "\"}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.codigo").value("VALIDATION_ERROR"));
+        mockMvc.perform(post("/api/reservas/5/incidencia").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(incidentRequest))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.reservaId").value(5))
+            .andExpect(jsonPath("$.tipo").value("EQUIPMENT"))
+            .andExpect(jsonPath("$.descripcion").value("El proyector no enciende"))
+            .andExpect(jsonPath("$.fecha").isNotEmpty());
+        mockMvc.perform(post("/api/reservas/5/incidencia").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(incidentRequest))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.codigo").value("EX-02"));
+        jdbc.update("UPDATE bookings SET status = 'CANCELLED' WHERE id = 1");
+        mockMvc.perform(post("/api/reservas/1/incidencia").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(incidentRequest))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.codigo").value("EX-01"));
+        mockMvc.perform(post("/api/reservas/6/incidencia").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(incidentRequest))
+            .andExpect(status().isForbidden()).andExpect(jsonPath("$.codigo").value("FORBIDDEN"));
+        mockMvc.perform(get("/api/salas/3/incidencias").header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+            .andExpect(jsonPath("$[0].reservaId").value(5));
+        mockMvc.perform(get("/api/salas/3/incidencias/resumen").header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.salaId").value(3))
+            .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.porTipo.EQUIPMENT").value(1));
+        mockMvc.perform(get("/api/salas/1/incidencias/resumen").header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0))
+            .andExpect(jsonPath("$.porTipo").isEmpty());
+        mockMvc.perform(get("/api/salas/999/incidencias").header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isNotFound()).andExpect(jsonPath("$.codigo").value("NOT_FOUND"));
+        mockMvc.perform(get("/v3/api-docs"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.paths['/api/reservas/{id}/incidencia'].post").exists())
+            .andExpect(jsonPath("$.paths['/api/salas/{id}/incidencias'].get").exists())
+            .andExpect(jsonPath("$.paths['/api/salas/{id}/incidencias/resumen'].get").exists());
+
         String bookingDate = LocalDate.now().plusDays(10).toString();
         String booking = "{\"salaId\":1,\"miembroId\":2,\"inicio\":\"" + bookingDate +
             "T16:00:00\",\"fin\":\"" + bookingDate +
